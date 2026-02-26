@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>한국어 1000자 기대 토큰 수 측정</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #f5f7fa;
+      color: #333;
+      line-height: 1.6;
+    }
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 40px 20px;
+    }
+    h1 {
+      text-align: center;
+      font-size: 2rem;
+      margin-bottom: 8px;
+      color: #1a1a2e;
+    }
+    .subtitle {
+      text-align: center;
+      color: #666;
+      margin-bottom: 40px;
+      font-size: 1rem;
+    }
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+      padding: 28px;
+      margin-bottom: 28px;
+    }
+    .card h2 {
+      font-size: 1.3rem;
+      margin-bottom: 20px;
+      color: #1a1a2e;
+      border-bottom: 2px solid #e8ecf1;
+      padding-bottom: 10px;
+    }
+    .chart-container {
+      position: relative;
+      height: 350px;
+      margin-bottom: 10px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.95rem;
+    }
+    th, td {
+      padding: 10px 14px;
+      text-align: center;
+      border-bottom: 1px solid #e8ecf1;
+    }
+    th {
+      background: #f0f3f7;
+      font-weight: 600;
+      color: #444;
+    }
+    tr:hover { background: #f9fafc; }
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    .stat-box {
+      background: #f8f9fb;
+      border-radius: 8px;
+      padding: 18px;
+      text-align: center;
+      border: 1px solid #e8ecf1;
+    }
+    .stat-box .label {
+      font-size: 0.85rem;
+      color: #888;
+      margin-bottom: 4px;
+    }
+    .stat-box .value {
+      font-size: 1.8rem;
+      font-weight: 700;
+      color: #1a1a2e;
+    }
+    .stat-box .unit {
+      font-size: 0.85rem;
+      color: #888;
+    }
+    .colors-gpt { color: #10a37f; }
+    .colors-claude { color: #d97706; }
+    .colors-gemini { color: #4285f4; }
+    .loading {
+      text-align: center;
+      padding: 60px;
+      color: #888;
+      font-size: 1.1rem;
+    }
+    footer {
+      text-align: center;
+      color: #aaa;
+      font-size: 0.85rem;
+      margin-top: 40px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>한국어 1000자의 기대 토큰 수</h1>
+    <p class="subtitle">다양한 장르의 한국어 텍스트 샘플을 사용한 LLM 토크나이저별 토큰 수 비교</p>
+
+    <div id="content">
+      <div class="loading">결과 데이터를 불러오는 중...</div>
+    </div>
+
+    <footer>
+      한국어 토큰 수 측정 실험 | GPT-4o (tiktoken) / Claude (Anthropic API) / Gemini (google-genai)
+    </footer>
+  </div>
+
+  <script>
+    const COLORS = {
+      'GPT-4o': { bg: 'rgba(16, 163, 127, 0.7)', border: '#10a37f' },
+      'Claude': { bg: 'rgba(217, 119, 6, 0.7)', border: '#d97706' },
+      'Gemini': { bg: 'rgba(66, 133, 244, 0.7)', border: '#4285f4' },
+    };
+
+    async function loadData() {
+      try {
+        const resp = await fetch('./result.json');
+        if (!resp.ok) throw new Error('result.json을 찾을 수 없습니다.');
+        return await resp.json();
+      } catch (e) {
+        // GitHub Pages에서 상대경로 시도
+        try {
+          const resp2 = await fetch('../korean_token_count/results/result.json');
+          if (!resp2.ok) throw new Error();
+          return await resp2.json();
+        } catch {
+          return null;
+        }
+      }
+    }
+
+    function render(data) {
+      const container = document.getElementById('content');
+      if (!data) {
+        container.innerHTML = '<div class="card"><p>result.json 파일을 불러올 수 없습니다. 실험을 먼저 실행해 주세요.</p></div>';
+        return;
+      }
+
+      const tokenizers = Object.keys(data['토크나이저별_전체_통계']);
+      const genres = data['샘플_정보']['장르_목록'];
+
+      let html = '';
+
+      // 전체 통계 카드
+      html += '<div class="card"><h2>토크나이저별 평균 토큰 수 (전체)</h2>';
+      html += '<div class="stat-grid">';
+      for (const tok of tokenizers) {
+        const stats = data['토크나이저별_전체_통계'][tok];
+        const ratio = data['토크나이저별_글자당_토큰'][tok];
+        const colorClass = tok === 'GPT-4o' ? 'colors-gpt' : tok === 'Claude' ? 'colors-claude' : 'colors-gemini';
+        html += `
+          <div class="stat-box">
+            <div class="label">${tok}</div>
+            <div class="value ${colorClass}">${stats['평균']}</div>
+            <div class="unit">평균 토큰 (${ratio} 토큰/글자)</div>
+          </div>`;
+      }
+      html += '</div></div>';
+
+      // 토크나이저별 비교 차트
+      html += '<div class="card"><h2>토크나이저별 평균 토큰 수 비교</h2>';
+      html += '<div class="chart-container"><canvas id="chartOverall"></canvas></div></div>';
+
+      // 장르별 비교 차트
+      html += '<div class="card"><h2>장르별 토큰 수 비교</h2>';
+      html += '<div class="chart-container"><canvas id="chartGenre"></canvas></div></div>';
+
+      // 상세 결과 테이블
+      html += '<div class="card"><h2>상세 결과</h2>';
+      html += '<table><thead><tr><th>장르</th><th>샘플</th><th>글자수 (공백포함)</th><th>글자수 (공백미포함)</th>';
+      for (const tok of tokenizers) html += `<th>${tok}</th>`;
+      html += '</tr></thead><tbody>';
+
+      for (const genre of genres) {
+        const genreData = data['장르별_결과'][genre];
+        for (const sample of genreData['샘플']) {
+          html += `<tr><td>${genre}</td><td>${sample['샘플_번호']}</td>`;
+          html += `<td>${sample['글자수_공백포함']}</td><td>${sample['글자수_공백미포함']}</td>`;
+          for (const tok of tokenizers) {
+            html += `<td><strong>${sample['토큰수'][tok]}</strong></td>`;
+          }
+          html += '</tr>';
+        }
+        // 장르 통계 행
+        html += `<tr style="background:#f0f3f7;font-weight:600"><td>${genre}</td><td>평균</td><td>-</td><td>-</td>`;
+        for (const tok of tokenizers) {
+          const s = genreData['통계'][tok];
+          html += `<td>${s['평균']} (±${s['표준편차']})</td>`;
+        }
+        html += '</tr>';
+      }
+
+      html += '</tbody></table></div>';
+
+      // 전체 통계 테이블
+      html += '<div class="card"><h2>전체 통계 요약</h2>';
+      html += '<table><thead><tr><th>토크나이저</th><th>평균</th><th>최소</th><th>최대</th><th>표준편차</th><th>글자당 토큰</th></tr></thead><tbody>';
+      for (const tok of tokenizers) {
+        const s = data['토크나이저별_전체_통계'][tok];
+        const ratio = data['토크나이저별_글자당_토큰'][tok];
+        html += `<tr><td><strong>${tok}</strong></td><td>${s['평균']}</td><td>${s['최소']}</td><td>${s['최대']}</td><td>${s['표준편차']}</td><td>${ratio}</td></tr>`;
+      }
+      html += '</tbody></table></div>';
+
+      container.innerHTML = html;
+
+      // 차트 렌더링: 토크나이저별 전체 비교
+      new Chart(document.getElementById('chartOverall'), {
+        type: 'bar',
+        data: {
+          labels: tokenizers,
+          datasets: [{
+            label: '평균 토큰 수',
+            data: tokenizers.map(t => data['토크나이저별_전체_통계'][t]['평균']),
+            backgroundColor: tokenizers.map(t => COLORS[t].bg),
+            borderColor: tokenizers.map(t => COLORS[t].border),
+            borderWidth: 2,
+            borderRadius: 6,
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+          },
+          scales: {
+            y: { beginAtZero: true, title: { display: true, text: '토큰 수' } },
+          }
+        }
+      });
+
+      // 차트 렌더링: 장르별 비교
+      const genreDatasets = tokenizers.map(tok => ({
+        label: tok,
+        data: genres.map(g => data['장르별_결과'][g]['통계'][tok]['평균']),
+        backgroundColor: COLORS[tok].bg,
+        borderColor: COLORS[tok].border,
+        borderWidth: 2,
+        borderRadius: 6,
+      }));
+
+      new Chart(document.getElementById('chartGenre'), {
+        type: 'bar',
+        data: { labels: genres, datasets: genreDatasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'top' },
+          },
+          scales: {
+            y: { beginAtZero: true, title: { display: true, text: '평균 토큰 수' } },
+          }
+        }
+      });
+    }
+
+    loadData().then(render);
+  </script>
+</body>
+</html>
